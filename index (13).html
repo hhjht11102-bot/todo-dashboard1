@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>奶茶待辦儀表板</title>
+<meta name="claude:search" content="奶茶色系的個人待辦事項儀表板（To-Do Dashboard）。可新增任務、設定分類、截止日期與優先級，搜尋篩選並追蹤完成進度，資料存在瀏覽器中。">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eee4d7;--card:#fbf8f3;--ink:#4a3a30;--sub:#806c5e;--line:#dfd0bf;--tea:#8c664a;--on:#fff;--late:#fbe5e1;--red:#b3362c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#231c18;--card:#302621;--ink:#f0e5d8;--sub:#bba999;--line:#4a3b32;--tea:#d2ad8c;--on:#2b211c;--late:#4a2724;--red:#ff9a8f}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#231c18;--card:#302621;--ink:#f0e5d8;--sub:#bba999;--line:#4a3b32;--tea:#d2ad8c;--on:#2b211c;--late:#4a2724;--red:#ff9a8f}
+body{background:var(--bg);color:var(--ink);font-family:"Noto Sans TC",system-ui,sans-serif}
+.card{background:var(--card);border-radius:1.25rem;padding:1.25rem}
+.field{width:100%;min-width:0;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:.75rem;padding:.55rem .75rem}
+.btn{background:var(--tea);color:var(--on);border-radius:.75rem;padding:.6rem 1rem;font-weight:700}
+.tag{font-size:.75rem;border:1px solid var(--line);border-radius:99px;padding:.1rem .55rem}
+:focus-visible{outline:2px solid var(--tea);outline-offset:2px}
+</style>
+</head>
+<body class="min-h-screen">
+<main class="max-w-5xl mx-auto p-4 md:p-8">
+<header class="flex items-center justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl md:text-3xl font-bold">我的待辦清單</h1>
+    <p id="today" class="mt-1">讀取日期中…</p>
+    <p id="source" class="text-xs" style="color:var(--sub)"></p>
+  </div>
+  <div class="text-center shrink-0">
+    <div class="relative w-16 h-20 mx-auto overflow-hidden" style="border:3px solid var(--tea);border-radius:6px 6px 22px 22px" aria-hidden="true">
+      <div id="tea" class="absolute bottom-0 inset-x-0 transition-all duration-500" style="background:#c9a27e;height:0"></div>
+      <div class="absolute bottom-1 inset-x-0 text-center tracking-widest" style="color:#4a3024">●●●</div>
+    </div>
+    <p id="stats" class="text-xs mt-1"></p>
+  </div>
+</header>
+
+<div class="grid md:grid-cols-[18rem_1fr] gap-5 items-start">
+  <form id="form" class="card grid gap-3">
+    <h2 class="font-bold">快速新增</h2>
+    <label class="text-sm">任務名稱<input id="name" class="field mt-1" required maxlength="100" placeholder="例如：繳電話費"></label>
+    <label class="text-sm">分類<select id="cat" class="field mt-1"><option>工作</option><option>個人</option><option>學習</option><option>緊急</option></select></label>
+    <label class="text-sm">截止日期<input id="due" type="date" class="field mt-1"></label>
+    <label class="text-sm">優先級<select id="pri" class="field mt-1"><option>高</option><option selected>中</option><option>低</option></select></label>
+    <button class="btn">新增任務</button>
+  </form>
+
+  <section class="card min-w-0">
+    <div class="flex gap-2 mb-3" id="tabs"></div>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <input id="q" type="search" class="field col-span-2" placeholder="搜尋任務關鍵字" aria-label="搜尋">
+      <select id="fcat" class="field" aria-label="分類篩選"><option value="">所有分類</option><option>工作</option><option>個人</option><option>學習</option><option>緊急</option></select>
+      <select id="fpri" class="field" aria-label="優先級篩選"><option value="">所有優先級</option><option>高</option><option>中</option><option>低</option></select>
+    </div>
+    <ul id="list" class="mt-4 grid gap-2"></ul>
+    <button id="clear" class="mt-4 text-sm underline" style="color:var(--sub)">清除已完成任務</button>
+    <p id="warn" class="text-sm mt-2" style="color:var(--red)" role="alert"></p>
+  </section>
+</div>
+<p id="cheer" class="fixed inset-x-0 bottom-6 text-center pointer-events-none font-bold text-lg" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id), KEY='milktea-todos-v1';
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+let today=iso(new Date()), status='all', armed=false;
+const shift=n=>{const d=new Date(today+'T12:00');d.setDate(d.getDate()+n);return iso(d)};
+const samples=()=>[
+ {id:'s1',name:'整理本週工作報告',cat:'工作',pri:'高',due:shift(2),done:false},
+ {id:'s2',name:'閱讀一章英文書',cat:'學習',pri:'中',due:shift(-1),done:false},
+ {id:'s3',name:'採買牛奶和茶葉',cat:'個人',pri:'低',due:today,done:true}];
+let todos;
+try{todos=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!Array.isArray(todos)){todos=samples();save()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(todos))}catch(e){$('warn').textContent='瀏覽器無法儲存資料，重新整理後變更會消失。'}}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+let wasFull;
+function celebrate(){
+  $('cheer').textContent='全部完成！珍珠奶茶滿杯 🧋';
+  setTimeout(()=>$('cheer').textContent='',3500);
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  for(let i=0;i<30;i++){const p=document.createElement('i');
+    p.style.cssText=`position:fixed;top:-20px;left:${Math.random()*96}vw;width:14px;height:14px;border-radius:50%;background:#5a3726;pointer-events:none`;
+    document.body.append(p);
+    p.animate([{transform:'translateY(0)'},{transform:'translateY(110vh)'}],{duration:1300+Math.random()*1200,delay:Math.random()*500,easing:'ease-in',fill:'forwards'}).onfinish=()=>p.remove()}
+}
+function render(){
+  $('tabs').innerHTML=[['all','全部'],['open','未完成'],['done','已完成']].map(([k,t])=>
+    `<button type="button" data-s="${k}" aria-pressed="${status===k}" class="tag !text-sm !px-4 !py-1" style="${status===k?'background:var(--tea);color:var(--on)':''}">${t}</button>`).join('');
+  const q=$('q').value.trim().toLowerCase();
+  const rows=todos.filter(t=>(status==='all'||t.done===(status==='done'))&&(!$('fcat').value||t.cat===$('fcat').value)&&(!$('fpri').value||t.pri===$('fpri').value)&&t.name.toLowerCase().includes(q))
+    .sort((a,b)=>a.done-b.done||(a.due||'9999').localeCompare(b.due||'9999'));
+  $('list').innerHTML=rows.map(t=>{
+    const late=!t.done&&t.due&&t.due<today;
+    return `<li class="flex items-start gap-3 p-3 rounded-xl border" style="border-color:${late?'var(--red)':'var(--line)'};${late?'background:var(--late)':''}">
+      <input type="checkbox" data-c="${esc(t.id)}" ${t.done?'checked':''} class="mt-1 w-5 h-5 shrink-0" style="accent-color:var(--tea)" aria-label="完成 ${esc(t.name)}">
+      <div class="flex-1 min-w-0 ${t.done?'opacity-50':''}">
+        <p class="font-medium break-words ${t.done?'line-through':''}">${esc(t.name)}</p>
+        <div class="flex flex-wrap gap-2 mt-1 items-center">
+          <span class="tag">${esc(t.cat)}</span>
+          <span class="tag" style="${t.pri==='高'?'background:#b3362c;border-color:#b3362c;color:#fff':''}">${esc(t.pri)}優先</span>
+          <span class="text-xs" style="color:${late?'var(--red)':'var(--sub)'}">${t.due?esc(t.due):'無截止日期'}${late?'（已逾期）':''}</span>
+        </div>
+      </div>
+      <button data-d="${esc(t.id)}" class="text-sm shrink-0" style="color:var(--sub)" aria-label="刪除 ${esc(t.name)}">刪除</button></li>`}).join('')
+    ||'<li class="text-center py-8" style="color:var(--sub)">這裡沒有任務。新增一筆，或調整篩選條件。</li>';
+  const n=todos.filter(t=>t.done).length;
+  $('stats').textContent=`完成 ${n}/${todos.length}`;
+  $('tea').style.height=(todos.length?n/todos.length*100:0)+'%';
+  const full=todos.length>0&&n===todos.length;
+  if(full&&wasFull===false)celebrate();
+  wasFull=full;
+}
+$('form').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim();if(!name)return;
+  todos.push({id:Date.now().toString(36),name,cat:$('cat').value,pri:$('pri').value,due:$('due').value,done:false});
+  save();$('name').value='';render()};
+$('tabs').onclick=e=>{if(e.target.dataset.s){status=e.target.dataset.s;render()}};
+$('list').onclick=e=>{const {c,d}=e.target.dataset;
+  if(c)todos.find(t=>t.id===c).done=e.target.checked;
+  else if(d)todos=todos.filter(t=>t.id!==d);
+  else return;
+  save();render()};
+$('clear').onclick=()=>{
+  if(!todos.some(t=>t.done))return;
+  if(!armed){armed=true;$('clear').textContent='再按一次確認清除';setTimeout(()=>{armed=false;$('clear').textContent='清除已完成任務'},3000);return}
+  todos=todos.filter(t=>!t.done);armed=false;$('clear').textContent='清除已完成任務';save();render()};
+['q','fcat','fpri'].forEach(i=>$(i).oninput=render);
+
+function showDate(src){
+  $('today').textContent=new Date(today+'T12:00').toLocaleDateString('zh-TW',{year:'numeric',month:'long',day:'numeric',weekday:'long'});
+  $('source').textContent=src;
+  const y=today.slice(0,4);
+  if(!$('due').value)$('due').value=today;
+  $('due').min=`${y}-01-01`;
+  render();
+}
+showDate('日期來源：裝置時間');
+(async()=>{try{
+  const r=await fetch('https://timeapi.io/api/time/current/zone?timeZone=Asia/Taipei',{signal:AbortSignal.timeout(4000)});
+  if(!r.ok)return;
+  const day=(await r.json()).dateTime.slice(0,10);
+  if(!/^\d{4}-\d\d-\d\d$/.test(day))return;
+  if($('due').value===today)$('due').value=day;
+  today=day;showDate('日期來源：網路時間（台北）');
+}catch(e){}})();
+</script>
+</body>
+</html>
